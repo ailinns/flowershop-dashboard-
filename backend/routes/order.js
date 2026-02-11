@@ -54,6 +54,31 @@ router.get("/", async (req, res) => {
   }
 });
 
+// Get single order with cart items
+router.get('/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const [rows] = await db.query('SELECT * FROM `order` WHERE order_id = ?', [id]);
+    if (!rows || rows.length === 0) return res.status(404).json({ message: 'Order not found' });
+    const order = rows[0];
+
+    // fetch shopping cart items if table exists
+    try {
+      const [cartRows] = await db.query('SELECT * FROM shopping_cart WHERE order_id = ?', [id]);
+      order.cart_items = cartRows;
+    } catch (e) {
+      // if shopping_cart table missing, ignore
+      console.warn('shopping_cart query failed', e.message || e);
+      order.cart_items = [];
+    }
+
+    res.json(order);
+  } catch (err) {
+    console.error('Order fetch by id error:', err.message || err);
+    res.status(500).json({ message: 'Server error', error: err.message });
+  }
+});
+
 // Get orders by status for rider
 router.get("/status/:status", async (req, res) => {
   try {
@@ -137,7 +162,13 @@ router.post('/:id/complete', upload.single('florist_image'), async (req, res) =>
     const { id } = req.params;
     const { order_status } = req.body;
 
+    console.log('POST /complete called for order:', id);
+    console.log('Request body:', req.body);
+    console.log('File uploaded:', req.file ? `${req.file.filename} (${req.file.size} bytes)` : 'No file');
+    console.log('order_status:', order_status);
+
     if (!order_status) {
+      console.error('order_status is required but not provided');
       return res.status(400).json({ message: 'order_status is required' });
     }
 
@@ -145,6 +176,7 @@ router.post('/:id/complete', upload.single('florist_image'), async (req, res) =>
     let imagePath = null;
     if (req.file) {
       imagePath = `/uploads/${req.file.filename}`;
+      console.log('Image path set to:', imagePath);
     }
 
     // Update order status and optionally image path
@@ -159,16 +191,24 @@ router.post('/:id/complete', upload.single('florist_image'), async (req, res) =>
     updateQuery += ' WHERE order_id = ?';
     params.push(id);
 
+    console.log('Update query:', updateQuery);
+    console.log('Update params:', params);
+
     const [result] = await db.query(updateQuery, params);
 
+    console.log('Update result:', result);
+
     if (result && result.affectedRows === 0) {
+      console.error('Order not found:', id);
       return res.status(404).json({ message: 'Order not found' });
     }
 
     const [rows] = await db.query('SELECT * FROM `order` WHERE order_id = ?', [id]);
+    console.log('Returning updated order:', rows[0]);
     res.json(rows[0]);
   } catch (err) {
-    console.error('Order complete (image + status) error:', err);
+    console.error('Order complete (image + status) error:', err.message);
+    console.error('Full error stack:', err);
     res.status(500).json({ message: 'Server error', error: err.message });
   }
 });

@@ -13,6 +13,12 @@ interface Order {
   total_amount?: string;
   created_at?: string;
   florist_photo_url?: string | null;
+  cart_items?: Array<{
+    product_id?: number | string;
+    product_name?: string;
+    quantity?: number;
+    price?: string;
+  }>;
 }
 
 export default function FloristOrderDetail() {
@@ -29,11 +35,10 @@ export default function FloristOrderDetail() {
     if (!order && orderId) {
       (async () => {
         try {
-          const res = await fetch(`http://localhost:3001/api/orders/`);
+          const res = await fetch(`http://localhost:3001/api/orders/${orderId}`);
           if (res.ok) {
             const data = await res.json();
-            const found = data.find((o: any) => o.order_id.toString() === orderId.toString());
-            if (found) setOrder(found);
+            setOrder(data);
           }
         } catch (err) {
           console.error('Error fetching order', err);
@@ -111,24 +116,38 @@ export default function FloristOrderDetail() {
       formData.append('florist_image', uploadedImage);
       formData.append('order_status', 'ready');
 
+      console.log('Sending request to:', `http://localhost:3001/api/orders/${order.order_id}/complete`);
+      console.log('FormData entries:');
+      for (let [key, value] of formData.entries()) {
+        console.log(`  ${key}: ${value instanceof File ? `File(${value.name}, ${value.size} bytes)` : value}`);
+      }
+
       const res = await fetch(`http://localhost:3001/api/orders/${order.order_id}/complete`, {
         method: 'POST',
         body: formData
       });
 
+      console.log('Response status:', res.status);
+
       if (res.ok) {
         const updated = await res.json();
+        console.log('Updated order:', updated);
         setOrder(updated);
         toast.success('จัดเตรียมดอกไม้สำเร็จ');
         setTimeout(() => navigate('/florist/dashboard'), 800);
       } else {
         const txt = await res.text();
-        console.error('Update failed', txt);
-        toast.error('อัปเดตสถานะล้มเหลว');
+        console.error('Update failed', res.status, txt);
+        try {
+          const errData = JSON.parse(txt);
+          toast.error(`ล้มเหลว: ${errData.message || errData.error || txt}`);
+        } catch {
+          toast.error(`อัปเดตสถานะล้มเหลว (${res.status}): ${txt}`);
+        }
       }
     } catch (err) {
       console.error('Error updating order', err);
-      toast.error('เกิดข้อผิดพลาดขณะอัปเดต');
+      toast.error(`เกิดข้อผิดพลาด: ${err.message}`);
     }
   };
 
@@ -203,8 +222,19 @@ export default function FloristOrderDetail() {
             <div className="bg-white rounded-xl shadow-md p-6">
               <h2 className="text-xl mb-4 text-gray-900">รายการสินค้า</h2>
               <div className="p-4 bg-blue-50 rounded-xl">
-                <p className="text-gray-900">{order.items}</p>
-              </div>
+                  {order.cart_items && order.cart_items.length > 0 ? (
+                    <ul className="space-y-2">
+                      {order.cart_items.map((ci, idx) => (
+                        <li key={idx} className="flex justify-between">
+                          <span className="text-gray-900">{ci.product_name || ci.product_id}</span>
+                          <span className="text-gray-700">x{ci.quantity || 1}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-gray-900">{order.items || '-'} </p>
+                  )}
+                </div>
             </div>
 
             {/* Progress */}
@@ -293,9 +323,8 @@ export default function FloristOrderDetail() {
                     accept="image/*"
                     className="hidden"
                     id="product-image"
-                    disabled={!allStepsCompleted}
                   />
-                  <label htmlFor="product-image" className={allStepsCompleted ? 'cursor-pointer' : 'cursor-not-allowed opacity-50'}>
+                  <label htmlFor="product-image" className={allStepsCompleted ? 'cursor-pointer' : 'cursor-pointer opacity-60'}>
                     {uploadedImage ? (
                       <div className="flex flex-col items-center gap-3">
                         <CheckCircle className="w-16 h-16 text-green-500" />
